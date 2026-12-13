@@ -1,0 +1,464 @@
+<title>Minimax Tic-Tac-Toe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: engineer's notebook — graph-paper board on the left, engine readout on the right; stacks on phones. */
+  :root {
+    --paper: #eef1f5;
+    --grid: #d9dfe8;
+    --ink: #18202d;
+    --muted: #5b6678;
+    --panel: #ffffff;
+    --line: #cfd6e1;
+    --x: #2443d1;
+    --o: #b0216a;
+    --win: #1f8a5b;
+    --lose: #c0392b;
+    --font-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0f141c; --grid: #1a2230; --ink: #e3e8f0; --muted: #8b97aa;
+      --panel: #161d28; --line: #283244; --x: #7f98ff; --o: #f06aa8;
+      --win: #4cc98f; --lose: #f0786a; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #0f141c; --grid: #1a2230; --ink: #e3e8f0; --muted: #8b97aa;
+    --panel: #161d28; --line: #283244; --x: #7f98ff; --o: #f06aa8;
+    --win: #4cc98f; --lose: #f0786a; color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: var(--ink);
+    font: 15px/1.5 var(--font-body);
+    padding: 32px 16px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 28px; }
+  header { display: grid; gap: 6px; }
+  .eyebrow { font: 500 12px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  h1 {
+    font: 800 clamp(34px, 6vw, 58px)/1 var(--font-display);
+    letter-spacing: -.02em; margin: 0; text-wrap: balance;
+  }
+  h1 .x { color: var(--x); } h1 .o { color: var(--o); }
+  .lede { margin: 0; color: var(--muted); max-width: 60ch; }
+
+  .main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 28px; align-items: start; }
+  @media (max-width: 760px) { .main { grid-template-columns: minmax(0, 1fr); } }
+
+  /* Board */
+  .board-col { display: grid; gap: 14px; justify-items: center; }
+  .status { font: 600 18px var(--font-display); min-height: 28px; text-align: center; }
+  .status .x { color: var(--x); } .status .o { color: var(--o); }
+  .board-frame {
+    position: relative; width: min(100%, 440px);
+    display: grid; grid-template-columns: 22px 1fr; grid-template-rows: 1fr 22px; gap: 6px;
+  }
+  .ranks, .files { display: grid; font: 500 12px var(--font-mono); color: var(--muted); }
+  .ranks { grid-template-rows: repeat(3, 1fr); align-items: center; justify-items: center; }
+  .files { grid-column: 2; grid-template-columns: repeat(3, 1fr); justify-items: center; align-items: center; }
+  .board {
+    position: relative; aspect-ratio: 1; max-width: 100%;
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  }
+  .cell {
+    appearance: none; border: 0; background: transparent; padding: 0; margin: 0;
+    position: relative; cursor: pointer; color: var(--ink); font: inherit;
+    border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink);
+  }
+  .cell:nth-child(3n) { border-right: 0; }
+  .cell:nth-child(n+7) { border-bottom: 0; }
+  .cell:disabled { cursor: default; }
+  .cell:not(:disabled):hover { background: color-mix(in srgb, var(--x) 7%, transparent); }
+  .cell:focus-visible { outline: 3px solid var(--x); outline-offset: -6px; }
+  .cell svg { position: absolute; inset: 16%; width: 68%; height: 68%; overflow: visible; }
+  .cell svg path, .cell svg circle { fill: none; stroke-width: 11; stroke-linecap: round; }
+  .cell .mx path { stroke: var(--x); }
+  .cell .mo circle { stroke: var(--o); }
+  .draw { stroke-dasharray: 100; stroke-dashoffset: 100; animation: ink .32s ease-out forwards; }
+  .draw.d2 { animation-delay: .14s; }
+  @keyframes ink { to { stroke-dashoffset: 0; } }
+  .ev {
+    position: absolute; inset: 0; display: grid; place-content: center; gap: 2px; text-align: center;
+    font: 500 13px var(--font-mono); font-variant-numeric: tabular-nums;
+  }
+  .ev b { font-size: 20px; font-weight: 500; }
+  .ev small { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .ev.win b { color: var(--win); } .ev.lose b { color: var(--lose); } .ev.draw0 b { color: var(--muted); }
+  .ev.best::after {
+    content: ""; position: absolute; inset: 10%; border: 2px dashed var(--win); border-radius: 8px; opacity: .7;
+  }
+  .winline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .winline line { stroke: var(--win); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: ink .4s .2s ease-out forwards; }
+  .thinking .board { opacity: .82; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .btn {
+    font: 600 14px var(--font-body); color: var(--ink); background: var(--panel);
+    border: 1.5px solid var(--ink); border-radius: 6px; padding: 8px 16px; cursor: pointer;
+    box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s;
+  }
+  .btn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+  .btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+  .btn:focus-visible { outline: 3px solid var(--x); outline-offset: 2px; }
+  .btn.primary { background: var(--ink); color: var(--paper); }
+
+  /* Panel */
+  .panel { background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; display: grid; }
+  .panel section { padding: 16px 18px; display: grid; gap: 10px; }
+  .panel section + section { border-top: 1.5px solid var(--line); }
+  .panel h2 { margin: 0; font: 500 12px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .score { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+  .score div { display: grid; }
+  .score strong { font: 800 30px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .score span { font-size: 12px; color: var(--muted); }
+  .seg { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); border: 1.5px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label { text-align: center; padding: 7px 4px; cursor: pointer; font-size: 13.5px; font-weight: 500; }
+  .seg label:not(:first-of-type) { border-left: 1.5px solid var(--line); }
+  .seg input:checked + label { background: var(--ink); color: var(--paper); }
+  .seg input:focus-visible + label { outline: 3px solid var(--x); outline-offset: -3px; }
+  .row { display: grid; gap: 6px; }
+  .row > span { font-size: 13px; color: var(--muted); }
+  .help { font-size: 12.5px; color: var(--muted); margin: 0; }
+  .toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--x); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stats div { display: grid; }
+  .stats strong { font: 500 18px var(--font-mono); font-variant-numeric: tabular-nums; }
+  .stats span { font-size: 11.5px; color: var(--muted); }
+  .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 168px; overflow-y: auto;
+    font: 12.5px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
+  .log li { display: grid; grid-template-columns: 2.2em 2.6em 1fr; gap: 6px; }
+  .log .who-x { color: var(--x); } .log .who-o { color: var(--o); }
+  .log .empty { display: block; color: var(--muted); font-family: var(--font-body); }
+
+  .explain { display: grid; gap: 8px; max-width: 68ch; }
+  .explain h2 { margin: 0; font: 800 22px var(--font-display); }
+  .explain p { margin: 0; color: var(--muted); }
+  .explain code { font: 13px var(--font-mono); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .draw, .winline line { animation: none; stroke-dashoffset: 0; }
+    .btn { transition: none; }
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Game tree search · alpha-beta pruning</div>
+    <h1>Minimax <span class="x">×</span> Tic-Tac-<span class="o">○</span></h1>
+    <p class="lede">Play against an engine that searches every possible continuation before it moves. On Unbeatable, the best you can do is draw.</p>
+  </header>
+
+  <div class="main">
+    <div class="board-col" id="boardCol">
+      <div class="status" id="status" aria-live="polite"></div>
+      <div class="board-frame">
+        <div class="ranks"><span>3</span><span>2</span><span>1</span></div>
+        <div class="board" id="board" role="grid" aria-label="Tic-tac-toe board"></div>
+        <div class="files"><span>a</span><span>b</span><span>c</span></div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="newGame" type="button">New game</button>
+        <button class="btn" id="undo" type="button">Undo move</button>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <section>
+        <h2>Score</h2>
+        <div class="score">
+          <div><strong id="sYou">0</strong><span>You</span></div>
+          <div><strong id="sDraw">0</strong><span>Draws</span></div>
+          <div><strong id="sAi">0</strong><span>Engine</span></div>
+        </div>
+      </section>
+      <section>
+        <h2>Setup</h2>
+        <div class="row">
+          <span>Engine strength</span>
+          <div class="seg" role="radiogroup" aria-label="Engine strength">
+            <input type="radio" name="diff" id="dEasy" value="easy"><label for="dEasy">Easy</label>
+            <input type="radio" name="diff" id="dMed" value="medium"><label for="dMed">Medium</label>
+            <input type="radio" name="diff" id="dHard" value="hard" checked><label for="dHard">Unbeatable</label>
+          </div>
+          <p class="help" id="diffHelp"></p>
+        </div>
+        <div class="row">
+          <span>You play</span>
+          <div class="seg" style="--n:2" role="radiogroup" aria-label="Your mark">
+            <input type="radio" name="side" id="sideX" value="X" checked><label for="sideX">X (moves first)</label>
+            <input type="radio" name="side" id="sideO" value="O"><label for="sideO">O (moves second)</label>
+          </div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="showEval" checked> Show minimax scores on empty squares</label>
+      </section>
+      <section>
+        <h2>Engine readout</h2>
+        <div class="stats">
+          <div><strong id="stNodes">–</strong><span>nodes searched</span></div>
+          <div><strong id="stTime">–</strong><span>search time</span></div>
+          <div><strong id="stEval">–</strong><span>engine eval</span></div>
+        </div>
+        <ol class="log" id="log"></ol>
+      </section>
+    </aside>
+  </div>
+
+  <div class="explain">
+    <h2>How the engine decides</h2>
+    <p>For every empty square, the engine plays the move in its head, then assumes both sides keep playing perfectly to the end. A finished game scores <code>10 − depth</code> for an engine win, <code>depth − 10</code> for a loss and <code>0</code> for a draw, so faster wins and slower losses rank higher. The engine maximizes that score while assuming you minimize it, and alpha-beta pruning skips branches that cannot change the result.</p>
+    <p>The numbers on empty squares show the same search from your side: <b style="color:var(--win)">+9</b> means that move forces a win, <b style="color:var(--lose)">−8</b> means it loses against best play, and <b>0</b> means a draw. The dashed outline marks your best options.</p>
+  </div>
+</div>
+
+<script>
+(() => {
+  const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  const NAMES = ["a3","b3","c3","a2","b2","c2","a1","b1","c1"];
+  const DIFF = {
+    easy:   { depth: 9, randomness: 0.65, help: "Plays a random square two times out of three." },
+    medium: { depth: 2, randomness: 0,    help: "Looks two moves ahead: takes wins and blocks threats, but misses forks." },
+    hard:   { depth: 9, randomness: 0,    help: "Searches the full game tree. It never loses." }
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const boardEl = $("board");
+  const state = {
+    board: Array(9).fill(null),
+    history: [],
+    human: "X", ai: "O",
+    diff: "hard",
+    over: false, thinking: false,
+    showEval: true,
+    score: { you: 0, ai: 0, draw: 0 },
+    log: []
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem("mmttt-score") || "null");
+    if (saved) state.score = saved;
+  } catch (e) {}
+
+  const other = (p) => (p === "X" ? "O" : "X");
+  const turnOf = (b) => (b.filter(Boolean).length % 2 === 0 ? "X" : "O");
+
+  function result(b) {
+    for (const [a, c, d] of LINES) {
+      if (b[a] && b[a] === b[c] && b[a] === b[d]) return { winner: b[a], line: [a, c, d] };
+    }
+    return b.every(Boolean) ? { winner: "draw" } : null;
+  }
+
+  // Minimax with alpha-beta pruning. Scores are from `me`'s point of view.
+  let nodes = 0;
+  function minimax(b, toMove, me, depth, alpha, beta, maxDepth) {
+    nodes++;
+    const r = result(b);
+    if (r) return r.winner === "draw" ? 0 : r.winner === me ? 10 - depth : depth - 10;
+    if (depth >= maxDepth) return 0;
+    const maximizing = toMove === me;
+    let best = maximizing ? -Infinity : Infinity;
+    for (let i = 0; i < 9; i++) {
+      if (b[i]) continue;
+      b[i] = toMove;
+      const v = minimax(b, other(toMove), me, depth + 1, alpha, beta, maxDepth);
+      b[i] = null;
+      if (maximizing) { best = Math.max(best, v); alpha = Math.max(alpha, v); }
+      else { best = Math.min(best, v); beta = Math.min(beta, v); }
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+
+  // Exact score of every legal move for `me`, to the given depth.
+  function scoreMoves(b, me, maxDepth = 9) {
+    const scores = Array(9).fill(null);
+    const copy = b.slice();
+    for (let i = 0; i < 9; i++) {
+      if (copy[i]) continue;
+      copy[i] = me;
+      scores[i] = minimax(copy, other(me), me, 1, -Infinity, Infinity, maxDepth);
+      copy[i] = null;
+    }
+    return scores;
+  }
+
+  function pickBest(scores) {
+    const valid = scores.map((s, i) => [s, i]).filter(([s]) => s !== null);
+    const top = Math.max(...valid.map(([s]) => s));
+    const ties = valid.filter(([s]) => s === top).map(([, i]) => i);
+    return { move: ties[Math.floor(Math.random() * ties.length)], score: top };
+  }
+
+  function engineMove() {
+    const cfg = DIFF[state.diff];
+    nodes = 0;
+    const t0 = performance.now();
+    const scores = scoreMoves(state.board, state.ai, cfg.depth);
+    let { move, score } = pickBest(scores);
+    let note = "";
+    if (Math.random() < cfg.randomness) {
+      const empties = state.board.map((v, i) => (v ? null : i)).filter((i) => i !== null);
+      move = empties[Math.floor(Math.random() * empties.length)];
+      score = scores[move];
+      note = " (random)";
+    }
+    const ms = performance.now() - t0;
+    $("stNodes").textContent = nodes.toLocaleString();
+    $("stTime").textContent = ms < 1 ? ms.toFixed(2) + " ms" : ms.toFixed(1) + " ms";
+    $("stEval").textContent = fmt(score);
+    play(move, `eval ${fmt(score)} · ${nodes.toLocaleString()} nodes${note}`);
+  }
+
+  const fmt = (s) => (s > 0 ? "+" + s : s < 0 ? "−" + Math.abs(s) : "0");
+
+  function play(i, detail) {
+    const p = turnOf(state.board);
+    state.history.push(state.board.slice());
+    state.board[i] = p;
+    state.log.unshift({ n: state.history.length, p, sq: NAMES[i], detail: detail || "" });
+    state.lastMove = i;
+    const r = result(state.board);
+    if (r) {
+      state.over = true;
+      if (r.winner === "draw") state.score.draw++;
+      else if (r.winner === state.human) state.score.you++;
+      else state.score.ai++;
+      try { localStorage.setItem("mmttt-score", JSON.stringify(state.score)); } catch (e) {}
+    }
+    render();
+    maybeEngine();
+  }
+
+  function maybeEngine() {
+    if (state.over || turnOf(state.board) !== state.ai) return;
+    state.thinking = true;
+    render();
+    setTimeout(() => { state.thinking = false; engineMove(); }, 420);
+  }
+
+  const svgX = (anim) => `<svg class="mx" viewBox="0 0 100 100" aria-hidden="true"><path class="${anim ? "draw" : ""}" pathLength="100" d="M12 12 L88 88"/><path class="${anim ? "draw d2" : ""}" pathLength="100" d="M88 12 L12 88"/></svg>`;
+  const svgO = (anim) => `<svg class="mo" viewBox="0 0 100 100" aria-hidden="true"><circle class="${anim ? "draw" : ""}" pathLength="100" cx="50" cy="50" r="38" transform="rotate(-90 50 50)"/></svg>`;
+
+  function evalLabel(s) {
+    if (s === 0) return { cls: "draw0", txt: "draw" };
+    const plies = 10 - Math.abs(s);
+    const moves = Math.ceil(plies / 2);
+    return s > 0
+      ? { cls: "win", txt: `win in ${moves}` }
+      : { cls: "lose", txt: `loses in ${moves}` };
+  }
+
+  function render() {
+    const r = result(state.board);
+    const humanTurn = !state.over && !state.thinking && turnOf(state.board) === state.human;
+    let hints = null, bestScore = null;
+    if (state.showEval && humanTurn) {
+      hints = scoreMoves(state.board, state.human, 9);
+      bestScore = Math.max(...hints.filter((s) => s !== null));
+    }
+
+    boardEl.innerHTML = "";
+    state.board.forEach((v, i) => {
+      const btn = document.createElement("button");
+      btn.className = "cell";
+      btn.type = "button";
+      btn.setAttribute("role", "gridcell");
+      const anim = i === state.lastMove;
+      if (v) {
+        btn.innerHTML = v === "X" ? svgX(anim) : svgO(anim);
+        btn.disabled = true;
+        btn.setAttribute("aria-label", `${NAMES[i]}: ${v}`);
+      } else {
+        btn.disabled = !humanTurn;
+        btn.setAttribute("aria-label", `${NAMES[i]}: empty`);
+        if (hints) {
+          const s = hints[i], lab = evalLabel(s);
+          btn.innerHTML = `<span class="ev ${lab.cls} ${s === bestScore ? "best" : ""}"><b>${fmt(s)}</b><small>${lab.txt}</small></span>`;
+          btn.setAttribute("aria-label", `${NAMES[i]}: empty, minimax ${fmt(s)}, ${lab.txt}`);
+        }
+        btn.addEventListener("click", () => play(i));
+      }
+      boardEl.appendChild(btn);
+    });
+
+    if (r && r.line) {
+      const c = (k) => [(k % 3) * 33.33 + 16.67, Math.floor(k / 3) * 33.33 + 16.67];
+      const [x1, y1] = c(r.line[0]), [x2, y2] = c(r.line[2]);
+      const dx = (x2 - x1) * 0.18, dy = (y2 - y1) * 0.18;
+      boardEl.insertAdjacentHTML("beforeend",
+        `<svg class="winline" viewBox="0 0 100 100" aria-hidden="true"><line pathLength="100" x1="${x1 - dx}" y1="${y1 - dy}" x2="${x2 + dx}" y2="${y2 + dy}"/></svg>`);
+    }
+
+    const tag = (p) => `<span class="${p.toLowerCase()}">${p}</span>`;
+    let msg;
+    if (r) {
+      msg = r.winner === "draw" ? "Draw. Perfect play from both sides."
+        : r.winner === state.human ? `You win with ${tag(state.human)}.`
+        : `The engine wins with ${tag(state.ai)}.`;
+    } else if (state.thinking) {
+      msg = `Engine (${tag(state.ai)}) is searching…`;
+    } else {
+      msg = `Your move as ${tag(state.human)}.`;
+    }
+    $("status").innerHTML = msg;
+    $("boardCol").classList.toggle("thinking", state.thinking);
+
+    $("sYou").textContent = state.score.you;
+    $("sAi").textContent = state.score.ai;
+    $("sDraw").textContent = state.score.draw;
+    $("diffHelp").textContent = DIFF[state.diff].help;
+    $("undo").disabled = state.thinking || !state.history.length;
+
+    const log = $("log");
+    log.innerHTML = state.log.length
+      ? state.log.map((e) => `<li><span>${e.n}.</span><span class="who-${e.p.toLowerCase()}">${e.p} ${e.sq}</span><span>${e.detail}</span></li>`).join("")
+      : `<li class="empty">Engine moves and their scores appear here.</li>`;
+  }
+
+  function newGame() {
+    state.board = Array(9).fill(null);
+    state.history = [];
+    state.log = [];
+    state.over = false;
+    state.lastMove = null;
+    ["stNodes", "stTime", "stEval"].forEach((id) => ($(id).textContent = "–"));
+    render();
+    maybeEngine();
+  }
+
+  function undo() {
+    if (state.thinking || !state.history.length) return;
+    // Step back to the last position where it was the human's turn.
+    do {
+      state.board = state.history.pop();
+      state.log.shift();
+    } while (state.history.length && turnOf(state.board) !== state.human);
+    if (turnOf(state.board) !== state.human) { newGame(); return; }
+    state.over = false;
+    state.lastMove = null;
+    render();
+  }
+
+  $("newGame").addEventListener("click", newGame);
+  $("undo").addEventListener("click", undo);
+  document.querySelectorAll('input[name="diff"]').forEach((el) =>
+    el.addEventListener("change", () => { state.diff = el.value; render(); }));
+  document.querySelectorAll('input[name="side"]').forEach((el) =>
+    el.addEventListener("change", () => { state.human = el.value; state.ai = other(el.value); newGame(); }));
+  $("showEval").addEventListener("change", (e) => { state.showEval = e.target.checked; render(); });
+
+  newGame();
+})();
+</script>
